@@ -20,11 +20,19 @@ const flagIndoors = 2;
 const flagMajorRd = 4;
 const flagMinorRd = 8;
 
-// ZOOM PROPERTIES
+// CAMERA, ZOOM, DRAG PROPERTIES
 const maxZoom = 4;
 const zoomSpeed = 0.002;
 const showFootPathsAbove = 0.6;
 const showMinorRoadsAbove = 0.25;
+
+let velocityX = 0;
+let velocityY = 0;
+let lastMoveTime = 0;
+const glideTimeout = 50;
+const cameraFriction = 0.92;
+
+let pixelRatio = window.devicePixelRatio || 1;
 
 let data, columns, rows, grid;
 
@@ -64,11 +72,8 @@ async function init() {
     addBounds(data.water);
     addBounds(data.green);
 
-    canvas.width = innerWidth;
-    canvas.height = innerHeight;
-
-    camera.x = startPoint.x - canvas.width / 2;
-    camera.y = startPoint.y - canvas.height / 2;
+    camera.x = startPoint.x - innerWidth / 2;
+    camera.y = startPoint.y - innerHeight / 2;
     target.x = camera.x;
     target.y = camera.y;
 
@@ -77,11 +82,11 @@ async function init() {
 }
 
 function getViewWidth()  { 
-    return canvas.width / camera.zoom; 
+    return innerWidth / camera.zoom; 
 }
 
 function getViewHeight() {
-    return canvas.height / camera.zoom;
+    return innerHeight / camera.zoom;
 }
 
 function screenToWorld(screenX, screenY) {
@@ -129,6 +134,7 @@ function draw() {
     context.fillRect(0, 0, canvas.width, canvas.height);
 
     context.save();
+    context.scale(pixelRatio, pixelRatio);
     context.scale(camera.zoom, camera.zoom);
     context.translate(-camera.x, -camera.y);
     context.lineCap = 'round';
@@ -214,20 +220,22 @@ function clamp(value, min, max) {
 }
 
 function minZoom() {
-    return Math.max(canvas.width / data.meta.width, canvas.height / data.meta.height);
+    return Math.max(innerWidth / data.meta.width, innerHeight / data.meta.height);
 }
 
 function clampTarget() {
     target.zoom = clamp(target.zoom, minZoom(), maxZoom);
 
-    const maxX = data.meta.width - canvas.width / target.zoom;
-    const maxY = data.meta.height - canvas.height / target.zoom;
+    const maxX = data.meta.width - innerWidth / target.zoom;
+    const maxY = data.meta.height - innerHeight / target.zoom;
     target.x = clamp(target.x, 0, Math.max(0, maxX));
     target.y = clamp(target.y, 0, Math.max(0, maxY));
 }
 
 function startDrag(event) {
     isDragging = true;
+    velocityX = 0;
+    velocityY = 0;
     lastMouseX = event.clientX;
     lastMouseY = event.clientY;
     canvas.setPointerCapture(event.pointerId);
@@ -235,6 +243,13 @@ function startDrag(event) {
 
 function stopDrag() {
     isDragging = false;
+
+    const timeSinceLastMove = performance.now() - lastMoveTime;
+
+    if(timeSinceLastMove > glideTimeout) {
+        velocityX = 0;
+        velocityY = 0;
+    }
 }
 
 function dragMap(event) {
@@ -242,15 +257,22 @@ function dragMap(event) {
         return;
     }
 
-    const distanceX = event.clientX - lastMouseX;
-    const distanceY = event.clientY - lastMouseY;
+    const distanceX = (event.clientX - lastMouseX) / target.zoom;
+    const distanceY = (event.clientY - lastMouseY) / target.zoom;
 
-    target.x -= distanceX / target.zoom;
-    target.y -= distanceY / target.zoom;
+    target.x -= distanceX;
+    target.y -= distanceY;
     clampTarget();
+    camera.x = target.x;
+    camera.y = target.y;
+
+    lastMoveTime = performance.now();
+    velocityX = distanceX;
+    velocityY = distanceY;
 
     lastMouseX = event.clientX;
     lastMouseY = event.clientY;
+    draw();
 }
 
 function zoomMap(event) {
@@ -277,6 +299,18 @@ function animate() {
 
     const isZooming = Math.abs(zoomDistance) > 0.0005;
     const isPanning = Math.abs(cameraDeltaX * camera.zoom) > 0.5 || Math.abs(cameraDeltaY * camera.zoom) > 0.5;
+    const isGliding = !isDragging && (Math.abs(velocityX) > 0.05 || Math.abs(velocityY) > 0.05);
+
+    if (isGliding) {
+        target.x -= velocityX;
+        target.y -= velocityY;
+        clampTarget();
+        camera.x = target.x;
+        camera.y = target.y;
+        velocityX *= cameraFriction;
+        velocityY *= cameraFriction;
+        draw();
+    }
 
     if (isZooming) {
         const anchorWorld = screenToWorld(zoomAnchor.x, zoomAnchor.y);
@@ -296,8 +330,11 @@ function animate() {
 }
 
 function resize() {
-    canvas.width = innerWidth;
-    canvas.height = innerHeight;
+    pixelRatio = window.devicePixelRatio || 1;
+    canvas.width = innerWidth * pixelRatio;
+    canvas.height = innerHeight * pixelRatio;
+    canvas.style.width = innerWidth + 'px';
+    canvas.style.height = innerHeight + 'px';
 
     clampTarget();
     draw();

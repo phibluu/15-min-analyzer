@@ -4,5 +4,10 @@ body {
 }
 
 canvas { 
-    display: block; 
+    display: block;
+    cursor: grab;
+}
+
+canvas:active {
+    cursor: grabbing;
 }
