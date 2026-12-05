@@ -68,7 +68,7 @@ let firstColumn, lastColumn, firstRow, lastRow;
 // SETUP
 
 async function init() {
-    data = await (await fetch('data.json')).json();
+    data = mapData;
     columns = Math.ceil(data.meta.width / cellSize);
     rows = Math.ceil(data.meta.height / cellSize);
 
@@ -620,5 +620,4 @@ canvas.addEventListener('pointercancel', () => {
     isDragging = false; 
 });
 canvas.addEventListener('wheel', zoomMap, { passive: false });
-
-init();
+window.addEventListener('DOMContentLoaded', init);
