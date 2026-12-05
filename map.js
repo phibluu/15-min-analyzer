@@ -25,6 +25,14 @@ const maxZoom = 4;
 const zoomSpeed = 0.002;
 const showFootPathsAbove = 0.6;
 const showMinorRoadsAbove = 0.25;
+const showServicesAbove = 0.8;
+
+let isDragging = false;
+let dragDistance = 0;
+let lastMouseX = 0;
+let lastMouseY = 0;
+
+const smoothingFactor = 0.3;
 
 let velocityX = 0;
 let velocityY = 0;
@@ -72,11 +80,13 @@ async function init() {
     addBounds(data.water);
     addBounds(data.green);
 
+    buildGraph();
+
     camera.x = startPoint.x - innerWidth / 2;
     camera.y = startPoint.y - innerHeight / 2;
     target.x = camera.x;
     target.y = camera.y;
-
+    
     resize();
     animate();
 }
@@ -149,11 +159,18 @@ function draw() {
 
     if (camera.zoom >= showFootPathsAbove) {
         drawRoads(theme.footPath, isFootPath);
-    }
-    if (camera.zoom >= showMinorRoadsAbove) {
+    } if (camera.zoom >= showMinorRoadsAbove) {
         drawRoads(theme.minorRoad, isMinorRoad);
     }
+
     drawRoads(theme.majorRoad, isMajorRoad);
+
+    if (camera.zoom >= showServicesAbove) {
+        drawServiceDots();
+    }
+
+    drawRoutes();
+    drawPin();
 
     context.restore();
 }
@@ -200,20 +217,111 @@ function drawPolygons(polygons, color) {
     context.fill('evenodd');
 }
 
+function drawServiceDots() {
+    const radius = 3 / camera.zoom;
+
+    for (const [key, category] of Object.entries(categories)) {
+        context.fillStyle = category.colour;
+        context.beginPath();
+
+        for (const service of data.services) {
+            if (service.cat !== key) {
+                continue;
+            }
+
+            const [x, y] = data.nodes[service.nodes[0]];
+            const isOffScreen = x < camera.x || x > camera.x + getViewWidth() ||
+                                y < camera.y || y > camera.y + getViewHeight();
+            if (isOffScreen) {
+                continue;
+            }
+
+            context.moveTo(x + radius, y);
+            context.arc(x, y, radius, 0, Math.PI * 2);
+        }
+
+        context.fill();
+    }
+}
+
+function drawRoutes() {
+    context.lineJoin = 'round';
+
+    for (const [key, result] of Object.entries(search.results)) {
+        context.beginPath();
+
+        result.path.forEach((node, i) => {
+            const [x, y] = data.nodes[node];
+            if (i === 0) {
+                context.moveTo(x, y);
+            } else {
+                context.lineTo(x, y);
+            }
+        });
+
+        context.strokeStyle = theme.land;
+        context.lineWidth = 8 / camera.zoom;
+        context.stroke();
+
+        context.strokeStyle = categories[key].colour;
+        context.lineWidth = 4.5 / camera.zoom;
+        context.stroke();
+
+        const [x, y] = data.nodes[result.node];
+        context.beginPath();
+        context.arc(x, y, 7 / camera.zoom, 0, Math.PI * 2);
+        context.fillStyle = categories[key].colour;
+        context.fill();
+        context.strokeStyle = '#ffffff';
+        context.lineWidth = 2 / camera.zoom;
+        context.stroke();
+    }
+}
+
+function drawPin() {
+    if (search.startNode < 0) {
+        return;
+    }
+
+    const [x, y] = data.nodes[search.startNode];
+
+    context.beginPath();
+    context.arc(x, y, 10 / camera.zoom, 0, Math.PI * 2);
+    context.fillStyle = '#b94a48';
+    context.fill();
+    context.strokeStyle = '#ffffff';
+    context.lineWidth = 3 / camera.zoom;
+    context.stroke();
+}
+
+function zoomToPath(path) {
+    const xs = path.map((node) => data.nodes[node][0]);
+    const ys = path.map((node) => data.nodes[node][1]);
+    const padding = 120;
+
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+
+    const zoomToFitWidth = (innerWidth - 2 * padding) / Math.max(maxX - minX, 1);
+    const zoomToFitHeight = (innerHeight - 2 * padding) / Math.max(maxY - minY, 1);
+
+    target.zoom = clamp(Math.min(zoomToFitWidth, zoomToFitHeight), minZoom(), maxZoom);
+    target.x = (minX + maxX) / 2 - innerWidth / 2 / target.zoom;
+    target.y = (minY + maxY) / 2 - innerHeight / 2 / target.zoom;
+    clampTarget();
+
+    zoomAnchor.x = ((minX + maxX) / 2 - camera.x) * camera.zoom;
+    zoomAnchor.y = ((minY + maxY) / 2 - camera.y) * camera.zoom;
+}
+
 function isOnScreen(polygon) {
     const isInBoundsX = polygon.maxX >= camera.x && polygon.minX <= camera.x + getViewWidth();
     const isInBoundsY = polygon.maxY >= camera.y && polygon.minY <= camera.y + getViewHeight();
 
     return isInBoundsX && isInBoundsY;
 }
-
-// DRAGGING
-
-let isDragging = false;
-let lastMouseX = 0;
-let lastMouseY = 0;
-
-const smoothingFactor = 0.3;
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(value, max));
@@ -234,6 +342,7 @@ function clampTarget() {
 
 function startDrag(event) {
     isDragging = true;
+    dragDistance = 0;
     velocityX = 0;
     velocityY = 0;
     lastMouseX = event.clientX;
@@ -241,8 +350,15 @@ function startDrag(event) {
     canvas.setPointerCapture(event.pointerId);
 }
 
-function stopDrag() {
+function stopDrag(event) {
     isDragging = false;
+
+    if(dragDistance < 5) {
+        velocityX = 0;
+        velocityY = 0;
+        handleMapClick(screenToWorld(event.offsetX, event.offsetY));
+        return;
+    }
 
     const timeSinceLastMove = performance.now() - lastMoveTime;
 
@@ -256,6 +372,8 @@ function dragMap(event) {
     if (!isDragging) {
         return;
     }
+
+    dragDistance += Math.hypot(event.clientX - lastMouseX, event.clientY - lastMouseY);
 
     const distanceX = (event.clientX - lastMouseX) / target.zoom;
     const distanceY = (event.clientY - lastMouseY) / target.zoom;
@@ -345,6 +463,9 @@ window.addEventListener('resize', resize);
 canvas.addEventListener('pointerdown', startDrag);
 canvas.addEventListener('pointermove', dragMap);
 canvas.addEventListener('pointerup', stopDrag);
+canvas.addEventListener('pointercancel', () => { 
+    isDragging = false; 
+});
 canvas.addEventListener('wheel', zoomMap, { passive: false });
 
 init();
