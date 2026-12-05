@@ -15,6 +15,10 @@ const theme = {
     majorRoad: { color: '#6b7aa1', width: 3 },
 };
 
+const labelStyles = {
+    large: { font: '600 15px Inter, system-ui, sans-serif', color:'rgba(255, 255, 255, 0.85)'},
+};
+
 const flagStairs = 1;
 const flagIndoors = 2;
 const flagMajorRd = 4;
@@ -39,6 +43,15 @@ let velocityY = 0;
 let lastMoveTime = 0;
 const glideTimeout = 50;
 const cameraFriction = 0.92;
+
+// ROUTE ANIMATION CONSTANTS
+
+const routeDrawMs = 600;
+const dotDelayMs = 450;
+const dotPopMs = 300;
+
+
+// ESSENTIAL CONSTANTS
 
 let pixelRatio = window.devicePixelRatio || 1;
 
@@ -88,6 +101,7 @@ async function init() {
     target.y = camera.y;
     
     resize();
+    hideLoadingScreen();
     animate();
 }
 
@@ -137,6 +151,15 @@ function isFootPath(flags) {
     return !isMajorRoad(flags) && !isMinorRoad(flags);
 }
 
+function hideLoadingScreen() {
+    const timeSinceOpen = performance.now() - pageOpenedAt;
+    const logoTimeLeft = Math.max(0, logoAnimationMs - timeSinceOpen);
+
+    setTimeout(() => {
+        loadingScreen.classList.add('is-hidden');
+    }, logoTimeLeft);
+}
+
 // DRAWING
 
 function draw() {
@@ -159,7 +182,9 @@ function draw() {
 
     if (camera.zoom >= showFootPathsAbove) {
         drawRoads(theme.footPath, isFootPath);
-    } if (camera.zoom >= showMinorRoadsAbove) {
+    } 
+    
+    if (camera.zoom >= showMinorRoadsAbove) {
         drawRoads(theme.minorRoad, isMinorRoad);
     }
 
@@ -173,6 +198,8 @@ function draw() {
     drawPin();
 
     context.restore();
+
+    drawLabels();
 }
 
 function drawRoads(style, matchesClass) {
@@ -245,19 +272,14 @@ function drawServiceDots() {
 }
 
 function drawRoutes() {
+    const lineProgress = easeOutCubic(animationProgress(0, routeDrawMs));
+    const dotProgress = easeOutBack(animationProgress(dotDelayMs, dotPopMs));
+
     context.lineJoin = 'round';
 
     for (const [key, result] of Object.entries(search.results)) {
         context.beginPath();
-
-        result.path.forEach((node, i) => {
-            const [x, y] = data.nodes[node];
-            if (i === 0) {
-                context.moveTo(x, y);
-            } else {
-                context.lineTo(x, y);
-            }
-        });
+        tracePartialPath(result.path, lineProgress);
 
         context.strokeStyle = theme.land;
         context.lineWidth = 8 / camera.zoom;
@@ -267,13 +289,19 @@ function drawRoutes() {
         context.lineWidth = 4.5 / camera.zoom;
         context.stroke();
 
+        if (dotProgress <= 0) {
+            continue;
+        }
+
         const [x, y] = data.nodes[result.node];
+        const radius = (7 / camera.zoom) * dotProgress;
+
         context.beginPath();
-        context.arc(x, y, 7 / camera.zoom, 0, Math.PI * 2);
+        context.arc(x, y, radius, 0, Math.PI * 2);
         context.fillStyle = categories[key].colour;
         context.fill();
         context.strokeStyle = '#ffffff';
-        context.lineWidth = 2 / camera.zoom;
+        context.lineWidth = (2 / camera.zoom) * dotProgress;
         context.stroke();
     }
 }
@@ -314,6 +342,131 @@ function zoomToPath(path) {
 
     zoomAnchor.x = ((minX + maxX) / 2 - camera.x) * camera.zoom;
     zoomAnchor.y = ((minY + maxY) / 2 - camera.y) * camera.zoom;
+}
+
+function drawLabels() {
+    const drawnBoxes = [];  // screen areas already taken by a label
+
+    context.save();
+    context.scale(pixelRatio, pixelRatio);
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.letterSpacing = '0.08em';
+    context.lineJoin = 'round';
+
+    for (const label of data.labels) {
+        if (label.size !== 'large') {
+            continue;  // only district names like East York
+        }
+
+        const screenX = (label.x - camera.x) * camera.zoom;
+        const screenY = (label.y - camera.y) * camera.zoom;
+
+        if (!isOnScreenPx(screenX, screenY, 100)) {
+            continue;
+        }
+
+        const style = labelStyles[label.size];
+        const text = label.name.toUpperCase();
+        context.font = style.font;
+
+        const box = labelBox(text, screenX, screenY);
+
+        if (overlapsAny(box, drawnBoxes)) {
+            continue;
+        }
+
+        drawnBoxes.push(box);
+
+        context.strokeStyle = theme.land;
+        context.lineWidth = 3;
+        context.strokeText(text, screenX, screenY);
+
+        context.fillStyle = style.color;
+        context.fillText(text, screenX, screenY);
+    }
+
+    context.restore();
+}
+
+function tracePartialPath(path, fraction) {
+    const points = path.map((node) => data.nodes[node]);
+
+    let totalLength = 0;
+    for (let i = 1; i < points.length; i++) {
+        totalLength += distanceBetween(points[i - 1], points[i]);
+    }
+
+    let lengthLeft = totalLength * fraction;
+    context.moveTo(points[0][0], points[0][1]);
+
+    for (let i = 1; i < points.length; i++) {
+        const [startX, startY] = points[i - 1];
+        const [endX, endY] = points[i];
+        const segmentLength = distanceBetween(points[i - 1], points[i]);
+
+        if (segmentLength >= lengthLeft) {
+            const t = segmentLength > 0 ? lengthLeft / segmentLength : 0;
+            context.lineTo(startX + (endX - startX) * t, startY + (endY - startY) * t);
+            return;
+        }
+
+        context.lineTo(endX, endY);
+        lengthLeft -= segmentLength;
+    }
+}
+
+function labelBox(text, centerX, centerY) {
+    const halfWidth = context.measureText(text).width / 2 + 8;
+    const halfHeight = 10;
+
+    return {
+        left: centerX - halfWidth,
+        right: centerX + halfWidth,
+        top: centerY - halfHeight,
+        bottom: centerY + halfHeight,
+    };
+}
+
+function animationProgress(delayMs, durationMs) {
+    const elapsed = performance.now() - search.animationStart - delayMs;
+    return clamp(elapsed / durationMs, 0, 1);
+}
+
+function isRouteAnimationRunning() {
+    const totalMs = Math.max(routeDrawMs, dotDelayMs + dotPopMs);
+    return performance.now() - search.animationStart < totalMs;
+}
+
+function easeOutCubic(t) {
+    return 1 - (1 - t) ** 3;
+}
+
+function easeOutBack(t) {
+    const overshoot = 1.70158;
+    return 1 + (overshoot + 1) * (t - 1) ** 3 + overshoot * (t - 1) ** 2;
+}
+
+function distanceBetween([ax, ay], [bx, by]) {
+    return Math.hypot(bx - ax, by - ay);
+}
+
+function overlapsAny(box, boxes) {
+    for (const other of boxes) {
+        const overlaps = box.left < other.right && box.right > other.left &&
+                         box.top < other.bottom && box.bottom > other.top;
+        if (overlaps) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function isOnScreenPx(screenX, screenY, margin) {
+    const isInBoundsX = screenX > -margin && screenX < innerWidth + margin;
+    const isInBoundsY = screenY > -margin && screenY < innerHeight + margin;
+
+    return isInBoundsX && isInBoundsY;
 }
 
 function isOnScreen(polygon) {
@@ -440,7 +593,7 @@ function animate() {
         camera.y += (target.y - camera.y) * smoothingFactor;
     }
 
-    if(isZooming || isPanning) {
+    if(isZooming || isPanning || isRouteAnimationRunning()) {
         draw();
     }
 

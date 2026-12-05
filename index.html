@@ -11,7 +11,28 @@
 </head>
 <body>
     <canvas id="map"></canvas>
-
+    <div class="loading-screen" id="loading-screen" role="status" aria-label="Loading map">
+        <svg class="loading-logo" viewBox="0 0 960 720" aria-hidden="true">
+            <g fill="none" stroke="#4a86e8" stroke-width="28">
+                <path class="arc a1" pathLength="1" d="M505,74 A288,288 0 0 1 768,337"/>
+                <path class="arc a2" pathLength="1" d="M768,385 A288,288 0 0 1 505,648"/>
+                <path class="arc a3" pathLength="1" d="M457,648 A288,288 0 0 1 194,385"/>
+                <path class="arc a4" pathLength="1" d="M194,337 A288,288 0 0 1 457,74"/>
+            </g>
+            <g fill="#4a86e8">
+                <rect class="dash dt" x="470" y="37"  width="22" height="70" rx="5"/>
+                <rect class="dash dr" x="733" y="350" width="71" height="22" rx="5"/>
+                <rect class="dash db" x="470" y="612" width="22" height="71" rx="5"/>
+                <rect class="dash dl" x="157" y="350" width="70" height="22" rx="5"/>
+            </g>
+            <path class="pin" fill="#4a86e8" fill-rule="evenodd"
+                d="M481,567 L358,340 A139,139 0 1 1 602,340 Z M418,260 a62,62 0 1 0 124,0 a62,62 0 1 0 -124,0 Z"/>
+            <g class="check" stroke-linejoin="round">
+                <polygon points="479,447 507,416 560,456 659,346 695,377 567,523" fill="#000" stroke="#000" stroke-width="26"/>
+                <polygon points="479,447 507,416 560,456 659,346 695,377 567,523" fill="#93c47d" stroke="#93c47d" stroke-width="8"/>
+            </g>
+        </svg>
+    </div>
     <svg class="svg-defs" aria-hidden="true">
         <filter id="liquid-glass" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
             <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="4" result="noise"/>

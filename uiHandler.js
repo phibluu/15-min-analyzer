@@ -9,6 +9,11 @@ const weatherLabel = document.querySelector('#weather-label');
 const weatherMenu = document.querySelector('#weather-menu');
 const weatherIcon = document.querySelector('#weather-icon');
 
+// loading screen constants
+const loadingScreen = document.querySelector('#loading-screen');
+const logoAnimationMs = 1050;
+const pageOpenedAt = performance.now();
+
 // only chromium supports "liquid", check if its supported
 if (navigator.userAgentData) {
     document.body.classList.add('liquid');
@@ -164,7 +169,6 @@ function showResults() {
 
     pathwayContent.innerHTML = `
         <p class="score"><b>${search.score}</b>/100</p>
-        <p class="score-note">Walking ${weatherModes[weather].description}</p>
         <p class="score-note">Score assumes good weather · times shown ${weatherModes[weather].description}</p>
         ${rows.join('')}`;
 

@@ -31,6 +31,7 @@ const search = {
     startNode: -1,
     results: {},
     score: 0,
+    animationStart: 0,
 };
 
 function buildGraph() {
@@ -226,6 +227,7 @@ function runSearch(startNode) {
     search.startNode = startNode;
     search.results = findNearestServices(startNode, weather);
     search.score = scoreInIdealWeather(startNode);
+    search.animationStart = performance.now();
 }
 
 function scoreInIdealWeather(startNode) {
